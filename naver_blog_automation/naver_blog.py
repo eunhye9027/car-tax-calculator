@@ -124,6 +124,7 @@ class NaverBlogAutomation:
         tags: list = None,
         category: str = None,
         publish: bool = True,
+        image_paths: list = None,
     ) -> bool:
         """
         블로그 글 작성 및 게시
@@ -134,6 +135,7 @@ class NaverBlogAutomation:
             tags: 태그 목록 (예: ["파이썬", "자동화"])
             category: 카테고리 이름
             publish: 게시 여부 (False면 임시저장)
+            image_paths: 삽입할 이미지 파일 경로 목록 (첫 번째 이미지는 본문 상단에 삽입)
 
         Returns:
             성공 여부
@@ -153,6 +155,12 @@ class NaverBlogAutomation:
             # 제목 입력
             print(f"[*] 제목 입력: {title}")
             self._input_title(title)
+
+            # 이미지 삽입 (본문 입력 전)
+            if image_paths:
+                print(f"[*] 이미지 삽입 중... ({len(image_paths)}개)")
+                for img_path in image_paths:
+                    self._insert_image(img_path)
 
             # 본문 입력
             print("[*] 본문 입력 중...")
@@ -227,6 +235,98 @@ class NaverBlogAutomation:
             title_area.send_keys(title)
         except NoSuchElementException:
             print("[!] 제목 입력 필드를 찾을 수 없습니다.")
+
+    def _insert_image(self, image_path: str):
+        """
+        에디터에 이미지 삽입
+
+        SmartEditor One (SE3/SE4)의 이미지 업로드 기능을 사용합니다.
+        """
+        abs_path = os.path.abspath(image_path)
+        if not os.path.exists(abs_path):
+            print(f"[!] 이미지 파일 없음: {abs_path}")
+            return
+
+        print(f"[*] 이미지 업로드: {abs_path}")
+
+        # 에디터 영역에서 이미지 버튼 찾기
+        image_btn_selectors = [
+            "button[data-action='photo']",
+            "button.se-toolbar-button-image",
+            ".se-toolbar__item-image button",
+            "button[title='사진']",
+            "button[title='이미지']",
+            ".toolbar_item button[data-log-action='photo']",
+            "//button[contains(@title, '사진') or contains(@title, '이미지')]",
+        ]
+
+        clicked = False
+        for selector in image_btn_selectors:
+            try:
+                if selector.startswith("//"):
+                    btn = self.driver.find_element(By.XPATH, selector)
+                else:
+                    btn = self.driver.find_element(By.CSS_SELECTOR, selector)
+                self.driver.execute_script("arguments[0].click();", btn)
+                clicked = True
+                time.sleep(1.5)
+                break
+            except NoSuchElementException:
+                continue
+
+        if not clicked:
+            # JavaScript로 숨겨진 파일 input에 직접 경로 설정 시도
+            print("[!] 이미지 버튼을 찾을 수 없습니다. 파일 input 직접 접근 시도...")
+            self._upload_image_via_file_input(abs_path)
+            return
+
+        # 이미지 업로드 팝업/다이얼로그에서 파일 input 찾기
+        self._upload_image_via_file_input(abs_path)
+
+    def _upload_image_via_file_input(self, abs_path: str):
+        """파일 input 엘리먼트를 통해 이미지 업로드"""
+        file_input_selectors = [
+            "input[type='file'][accept*='image']",
+            "input[type='file']",
+            "#photoInputFile",
+            "input.se-file-input",
+        ]
+
+        for selector in file_input_selectors:
+            try:
+                # 숨겨진 파일 input도 접근 가능하도록 처리
+                file_inputs = self.driver.find_elements(By.CSS_SELECTOR, selector)
+                for file_input in file_inputs:
+                    try:
+                        # display:none 이어도 send_keys 가능
+                        file_input.send_keys(abs_path)
+                        time.sleep(3)  # 업로드 대기
+                        print(f"[+] 이미지 업로드 완료")
+
+                        # 확인/삽입 버튼 클릭
+                        confirm_selectors = [
+                            "button.se-modal-btn-confirm",
+                            "button[data-action='insert']",
+                            "//button[contains(text(), '확인') or contains(text(), '삽입')]",
+                        ]
+                        for cs in confirm_selectors:
+                            try:
+                                if cs.startswith("//"):
+                                    cb = self.driver.find_element(By.XPATH, cs)
+                                else:
+                                    cb = self.driver.find_element(By.CSS_SELECTOR, cs)
+                                cb.click()
+                                time.sleep(1)
+                                break
+                            except NoSuchElementException:
+                                continue
+                        return
+                    except Exception:
+                        continue
+            except NoSuchElementException:
+                continue
+
+        print("[!] 파일 input을 찾을 수 없어 이미지 업로드를 건너뜁니다.")
 
     def _input_content(self, content: str):
         """본문 내용 입력"""
