@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+*.pyo
+chromedriver
+chromedriver.exe
+sample_posts.csv
+sample_posts.json
